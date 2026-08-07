@@ -1,4 +1,4 @@
-# Flutter Release Workflow
+com# Flutter Release Workflow
 # Automatically builds and uploads APKs when a release tag is created
 # Trigger: Create a tag like v1.0.0, v1.0.1, etc.
 
@@ -27,7 +27,6 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.0'
           channel: 'stable'
           cache: true
 

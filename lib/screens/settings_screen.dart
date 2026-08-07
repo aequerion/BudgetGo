@@ -149,10 +149,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final currencyFormat = NumberFormat.currency(locale: 'en_IN', symbol: '₹');
 
-    return WillPopScope(
-      onWillPop: () async {
-        Navigator.pop(context, _hasChanges);
-        return false;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) {
+          Navigator.pop(context, _hasChanges);
+        }
       },
       child: Scaffold(
         backgroundColor: const Color(0xFF0D0D1A),
