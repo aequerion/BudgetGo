@@ -1,0 +1,77 @@
+# Flutter Release Workflow
+# Automatically builds and uploads APKs when a release tag is created
+# Trigger: Create a tag like v1.0.0, v1.0.1, etc.
+
+name: Flutter Release
+
+on:
+  push:
+    tags:
+      - 'v*'  # Triggers on tags like v1.0.0, v1.0.1, v2.0.0, etc.
+
+jobs:
+  build-release:
+    name: Build Release APKs
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.0'
+          channel: 'stable'
+          cache: true
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Run tests
+        run: flutter test
+
+      - name: Build Release APK (Universal)
+        run: flutter build apk --release
+
+      - name: Build Release APKs (Split by ABI)
+        run: flutter build apk --release --split-per-abi
+
+      - name: Get version from tag
+        id: get_version
+        run: echo "VERSION=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+
+      - name: Rename APKs
+        run: |
+          mkdir -p release-apks
+          cp build/app/outputs/flutter-apk/app-release.apk release-apks/BudgetGo-${{ steps.get_version.outputs.VERSION }}.apk
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk release-apks/BudgetGo-${{ steps.get_version.outputs.VERSION }}-arm64.apk
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk release-apks/BudgetGo-${{ steps.get_version.outputs.VERSION }}-arm32.apk
+          cp build/app/outputs/flutter-apk/app-x86_64-release.apk release-apks/BudgetGo-${{ steps.get_version.outputs.VERSION }}-x86_64.apk
+
+      - name: Upload APKs to Release
+        uses: softprops/action-gh-release@v1
+        with:
+          files: |
+            release-apks/BudgetGo-${{ steps.get_version.outputs.VERSION }}.apk
+            release-apks/BudgetGo-${{ steps.get_version.outputs.VERSION }}-arm64.apk
+            release-apks/BudgetGo-${{ steps.get_version.outputs.VERSION }}-arm32.apk
+            release-apks/BudgetGo-${{ steps.get_version.outputs.VERSION }}-x86_64.apk
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload APKs as artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-apks-${{ steps.get_version.outputs.VERSION }}
+          path: release-apks/
+          retention-days: 90
