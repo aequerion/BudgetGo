@@ -13,6 +13,8 @@ jobs:
   build-release:
     name: Build Release APKs
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -54,8 +56,15 @@ jobs:
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk release-apks/BudgetGo-${{ steps.get_version.outputs.VERSION }}-arm32.apk
           cp build/app/outputs/flutter-apk/app-x86_64-release.apk release-apks/BudgetGo-${{ steps.get_version.outputs.VERSION }}-x86_64.apk
 
+      - name: Upload APKs as artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-apks-${{ steps.get_version.outputs.VERSION }}
+          path: release-apks/
+          retention-days: 90
+
       - name: Upload APKs to Release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           files: |
             release-apks/BudgetGo-${{ steps.get_version.outputs.VERSION }}.apk
@@ -67,10 +76,3 @@ jobs:
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Upload APKs as artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-apks-${{ steps.get_version.outputs.VERSION }}
-          path: release-apks/
-          retention-days: 90
