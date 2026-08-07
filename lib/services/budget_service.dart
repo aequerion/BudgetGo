@@ -1,0 +1,266 @@
+import 'package:shared_preferences/shared_preferences.dart';
+import 'database_service.dart';
+import '../models/expense.dart';
+import '../models/daily_record.dart';
+import '../models/monthly_record.dart';
+
+class BudgetService {
+  static const String _dailyBudgetKey = 'daily_budget';
+  static const double _defaultDailyBudget = 100.0;
+
+  // ==================== BUDGET SETTINGS ====================
+
+  static Future<double> getDailyBudget() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getDouble(_dailyBudgetKey) ?? _defaultDailyBudget;
+  }
+
+  static Future<void> setDailyBudget(double budget) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(_dailyBudgetKey, budget);
+  }
+
+  // ==================== DAILY RECORD MANAGEMENT ====================
+
+  /// Get or create today's daily record with proper budget calculation
+  static Future<DailyRecord> getTodayRecord() async {
+    final today = DateTime.now();
+    final todayDate = DateTime(today.year, today.month, today.day);
+    
+    // Check if record exists
+    var record = await DatabaseService.getDailyRecord(todayDate);
+    
+    if (record == null) {
+      // Create new record for today
+      record = await _createDailyRecord(todayDate);
+    }
+    
+    return record;
+  }
+
+  /// Create a daily record with rolling budget calculation
+  static Future<DailyRecord> _createDailyRecord(DateTime date) async {
+    final dailyBudget = await getDailyBudget();
+    double adjustedBudget = dailyBudget;
+    double carryOver = 0;
+
+    // Check if this is the first day of the month
+    if (date.day > 1) {
+      // Get yesterday's record to calculate carry over
+      final yesterday = date.subtract(const Duration(days: 1));
+      final yesterdayRecord = await DatabaseService.getDailyRecord(yesterday);
+      
+      if (yesterdayRecord != null) {
+        // Calculate carry over from yesterday
+        // Positive = surplus (under budget), Negative = deficit (over budget)
+        carryOver = yesterdayRecord.remaining;
+        adjustedBudget = dailyBudget + carryOver;
+      }
+    }
+
+    // Ensure monthly record exists
+    await _ensureMonthlyRecord(date.year, date.month, dailyBudget);
+
+    final record = DailyRecord(
+      date: date,
+      originalBudget: dailyBudget,
+      adjustedBudget: adjustedBudget,
+      carryOver: carryOver,
+      expenses: [],
+    );
+
+    await DatabaseService.insertOrUpdateDailyRecord(record);
+    return record;
+  }
+
+  /// Ensure monthly record exists for the given month
+  /// If creating a new record, startDay is set to the current day (for mid-month starts)
+  static Future<void> _ensureMonthlyRecord(int year, int month, double dailyBudget, {int? startDay}) async {
+    final existing = await DatabaseService.getMonthlyRecord(year, month);
+    if (existing == null) {
+      // If no start day provided, use today's day for the current month
+      // or day 1 for past/future months
+      final now = DateTime.now();
+      int actualStartDay;
+      if (startDay != null) {
+        actualStartDay = startDay;
+      } else if (year == now.year && month == now.month) {
+        // Current month - start from today
+        actualStartDay = now.day;
+      } else {
+        // Past or future month - start from day 1
+        actualStartDay = 1;
+      }
+      
+      final monthlyRecord = MonthlyRecord(
+        month: month,
+        year: year,
+        dailyBudget: dailyBudget,
+        startDay: actualStartDay,
+      );
+      await DatabaseService.insertOrUpdateMonthlyRecord(monthlyRecord);
+    }
+  }
+
+  // ==================== EXPENSE MANAGEMENT ====================
+
+  /// Add an expense and update the daily record
+  static Future<void> addExpense(Expense expense) async {
+    // Insert the expense
+    await DatabaseService.insertExpense(expense);
+    
+    // Ensure daily record exists for the expense date
+    final expenseDate = DateTime(
+      expense.dateTime.year,
+      expense.dateTime.month,
+      expense.dateTime.day,
+    );
+    
+    var record = await DatabaseService.getDailyRecord(expenseDate);
+    if (record == null) {
+      record = await _createDailyRecord(expenseDate);
+    }
+    
+    // Recalculate future days' budgets if this affects them
+    await _recalculateFutureBudgets(expenseDate);
+  }
+
+  /// Delete an expense and recalculate budgets
+  static Future<void> deleteExpense(String expenseId) async {
+    // Get the expense first to know its date
+    final expenses = await DatabaseService.getAllExpenses();
+    final expense = expenses.firstWhere(
+      (e) => e.id == expenseId,
+      orElse: () => throw Exception('Expense not found'),
+    );
+    
+    final expenseDate = DateTime(
+      expense.dateTime.year,
+      expense.dateTime.month,
+      expense.dateTime.day,
+    );
+    
+    // Delete the expense
+    await DatabaseService.deleteExpense(expenseId);
+    
+    // Recalculate future days' budgets
+    await _recalculateFutureBudgets(expenseDate);
+  }
+
+  /// Recalculate budgets for days after the given date
+  static Future<void> _recalculateFutureBudgets(DateTime fromDate) async {
+    final today = DateTime.now();
+    final todayDate = DateTime(today.year, today.month, today.day);
+    
+    // Only recalculate if the change affects today or future days in the same month
+    if (fromDate.year != todayDate.year || fromDate.month != todayDate.month) {
+      return;
+    }
+    
+    final dailyBudget = await getDailyBudget();
+    var currentDate = fromDate.add(const Duration(days: 1));
+    
+    while (currentDate.month == fromDate.month && 
+           (currentDate.isBefore(todayDate) || currentDate.isAtSameMomentAs(todayDate))) {
+      final previousDate = currentDate.subtract(const Duration(days: 1));
+      final previousRecord = await DatabaseService.getDailyRecord(previousDate);
+      
+      if (previousRecord != null) {
+        final carryOver = previousRecord.remaining;
+        final adjustedBudget = dailyBudget + carryOver;
+        
+        final existingRecord = await DatabaseService.getDailyRecord(currentDate);
+        if (existingRecord != null) {
+          final updatedRecord = existingRecord.copyWith(
+            carryOver: carryOver,
+            adjustedBudget: adjustedBudget,
+          );
+          await DatabaseService.insertOrUpdateDailyRecord(updatedRecord);
+        }
+      }
+      
+      currentDate = currentDate.add(const Duration(days: 1));
+    }
+  }
+
+  // ==================== MONTHLY SUMMARY ====================
+
+  /// Get the current month's record with all data
+  static Future<MonthlyRecord> getCurrentMonthRecord() async {
+    final now = DateTime.now();
+    return await getMonthRecord(now.year, now.month);
+  }
+
+  /// Get a specific month's record
+  static Future<MonthlyRecord> getMonthRecord(int year, int month) async {
+    final dailyBudget = await getDailyBudget();
+    
+    // Ensure monthly record exists
+    await _ensureMonthlyRecord(year, month, dailyBudget);
+    
+    final record = await DatabaseService.getMonthlyRecord(year, month);
+    if (record != null) {
+      return record;
+    }
+    
+    // Fallback - create with appropriate start day
+    final now = DateTime.now();
+    final startDay = (year == now.year && month == now.month) ? now.day : 1;
+    return MonthlyRecord(
+      month: month,
+      year: year,
+      dailyBudget: dailyBudget,
+      startDay: startDay,
+    );
+  }
+
+  /// Get all historical monthly records
+  static Future<List<MonthlyRecord>> getAllMonthlyRecords() async {
+    return await DatabaseService.getAllMonthlyRecords();
+  }
+
+  // ==================== STATISTICS ====================
+
+  /// Get spending by category for a specific month
+  static Future<Map<ExpenseCategory, double>> getCategorySpending(int year, int month) async {
+    final expenses = await DatabaseService.getExpensesForMonth(year, month);
+    final categorySpending = <ExpenseCategory, double>{};
+    
+    for (final expense in expenses) {
+      categorySpending[expense.category] = 
+          (categorySpending[expense.category] ?? 0) + expense.amount;
+    }
+    
+    return categorySpending;
+  }
+
+  /// Get daily spending data for chart
+  static Future<List<double>> getDailySpendingData(int year, int month) async {
+    final daysInMonth = DateTime(year, month + 1, 0).day;
+    final data = List<double>.filled(daysInMonth, 0);
+    
+    final dailyRecords = await DatabaseService.getDailyRecordsForMonth(year, month);
+    for (final record in dailyRecords) {
+      final day = record.date.day;
+      if (day >= 1 && day <= daysInMonth) {
+        data[day - 1] = record.totalSpent;
+      }
+    }
+    
+    return data;
+  }
+
+  /// Check if it's the end of the month (last day)
+  static bool isEndOfMonth() {
+    final now = DateTime.now();
+    final lastDayOfMonth = DateTime(now.year, now.month + 1, 0).day;
+    return now.day == lastDayOfMonth;
+  }
+
+  /// Get the number of days remaining in the current month
+  static int getDaysRemainingInMonth() {
+    final now = DateTime.now();
+    final lastDayOfMonth = DateTime(now.year, now.month + 1, 0).day;
+    return lastDayOfMonth - now.day;
+  }
+}
