@@ -1,4 +1,4 @@
-com# Flutter Release Workflow
+# Flutter Release Workflow
 # Automatically builds and uploads APKs when a release tag is created
 # Trigger: Create a tag like v1.0.0, v1.0.1, etc.
 
