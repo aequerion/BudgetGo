@@ -4,7 +4,7 @@ import '../models/expense.dart';
 
 class CategoryPicker extends StatelessWidget {
   final ExpenseCategory? selectedCategory;
-  final Function(ExpenseCategory) onCategorySelected;
+  final Function(ExpenseCategory?) onCategorySelected;
 
   const CategoryPicker({
     super.key,
@@ -31,25 +31,30 @@ class CategoryPicker extends StatelessWidget {
         return GestureDetector(
           onTap: () {
             HapticFeedback.lightImpact();
-            onCategorySelected(category);
+            // If already selected, unselect (pass null), otherwise select
+            if (isSelected) {
+              onCategorySelected(null);
+            } else {
+              onCategorySelected(category);
+            }
           },
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 200),
             decoration: BoxDecoration(
               color: isSelected 
-                  ? _getCategoryColor(category).withOpacity(0.3)
+                  ? _getCategoryColor(category).withValues(alpha: 0.3)
                   : const Color(0xFF1E1E2E),
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
                 color: isSelected 
                     ? _getCategoryColor(category)
-                    : Colors.white.withOpacity(0.1),
+                    : Colors.white.withValues(alpha: 0.1),
                 width: isSelected ? 2 : 1,
               ),
               boxShadow: isSelected
                   ? [
                       BoxShadow(
-                        color: _getCategoryColor(category).withOpacity(0.3),
+                        color: _getCategoryColor(category).withValues(alpha: 0.3),
                         blurRadius: 8,
                         spreadRadius: 1,
                       ),
@@ -69,7 +74,7 @@ class CategoryPicker extends StatelessWidget {
                   style: TextStyle(
                     color: isSelected 
                         ? Colors.white 
-                        : Colors.white.withOpacity(0.7),
+                        : Colors.white.withValues(alpha: 0.7),
                     fontSize: 11,
                     fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
                   ),
@@ -126,13 +131,13 @@ class CategoryChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         decoration: BoxDecoration(
           color: isSelected 
-              ? _getCategoryColor(category).withOpacity(0.3)
+              ? _getCategoryColor(category).withValues(alpha: 0.3)
               : const Color(0xFF1E1E2E),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: isSelected 
                 ? _getCategoryColor(category)
-                : Colors.white.withOpacity(0.1),
+                : Colors.white.withValues(alpha: 0.1),
             width: isSelected ? 2 : 1,
           ),
         ),
@@ -147,7 +152,7 @@ class CategoryChip extends StatelessWidget {
             Text(
               category.label,
               style: TextStyle(
-                color: isSelected ? Colors.white : Colors.white.withOpacity(0.7),
+                color: isSelected ? Colors.white : Colors.white.withValues(alpha: 0.7),
                 fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
               ),
             ),

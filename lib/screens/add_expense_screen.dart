@@ -534,7 +534,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
               selectedCategory: _selectedCategory,
               onCategorySelected: (category) {
                 setState(() {
-                  _selectedCategory = category;
+                  _selectedCategory = category; // Can be null if unselected
                 });
               },
             ),
