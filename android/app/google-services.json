@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "464690444886",
+    "project_id": "budgetgo-apk",
+    "storage_bucket": "budgetgo-apk.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:464690444886:android:84d9b49d2506af2afd59f7",
+        "android_client_info": {
+          "package_name": "com.expense.tracker.expense_tracker"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB0EdR6xIMW3KCKUrGZqZnk7kHh60_xr_k"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

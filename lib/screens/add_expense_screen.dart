@@ -6,7 +6,9 @@ import '../services/budget_service.dart';
 import '../widgets/category_picker.dart';
 
 class AddExpenseScreen extends StatefulWidget {
-  const AddExpenseScreen({super.key});
+  final Expense? expenseToEdit;
+  
+  const AddExpenseScreen({super.key, this.expenseToEdit});
 
   @override
   State<AddExpenseScreen> createState() => _AddExpenseScreenState();
@@ -18,17 +20,30 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   ExpenseCategory? _selectedCategory;
   bool _isLoading = false;
   double _remainingBudget = 0;
+  
+  bool get _isEditing => widget.expenseToEdit != null;
 
   @override
   void initState() {
     super.initState();
     _loadRemainingBudget();
+    
+    // Pre-fill fields if editing
+    if (_isEditing) {
+      _amountController.text = widget.expenseToEdit!.amount.toString();
+      _noteController.text = widget.expenseToEdit!.note ?? '';
+      _selectedCategory = widget.expenseToEdit!.category;
+    }
   }
 
   Future<void> _loadRemainingBudget() async {
     final record = await BudgetService.getTodayRecord();
     setState(() {
       _remainingBudget = record.remaining;
+      // If editing, add back the original amount to show correct remaining
+      if (_isEditing) {
+        _remainingBudget += widget.expenseToEdit!.amount;
+      }
     });
   }
 
@@ -61,17 +76,42 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
     setState(() => _isLoading = true);
     
     try {
-      final expense = Expense(
-        amount: amount,
-        category: _selectedCategory!,
-        note: _noteController.text.trim().isEmpty ? null : _noteController.text.trim(),
-      );
-      
-      await BudgetService.addExpense(expense);
-      
-      if (mounted) {
-        HapticFeedback.mediumImpact();
-        Navigator.pop(context, true);
+      if (_isEditing) {
+        // Update existing expense
+        final updatedExpense = Expense(
+          id: widget.expenseToEdit!.id,
+          amount: amount,
+          category: _selectedCategory!,
+          dateTime: widget.expenseToEdit!.dateTime,
+          note: _noteController.text.trim().isEmpty ? null : _noteController.text.trim(),
+        );
+        
+        await BudgetService.updateExpense(updatedExpense);
+        
+        if (mounted) {
+          HapticFeedback.mediumImpact();
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Expense updated'),
+              backgroundColor: Color(0xFF4CAF50),
+            ),
+          );
+          Navigator.pop(context, true);
+        }
+      } else {
+        // Create new expense
+        final expense = Expense(
+          amount: amount,
+          category: _selectedCategory!,
+          note: _noteController.text.trim().isEmpty ? null : _noteController.text.trim(),
+        );
+        
+        await BudgetService.addExpense(expense);
+        
+        if (mounted) {
+          HapticFeedback.mediumImpact();
+          Navigator.pop(context, true);
+        }
       }
     } catch (e) {
       _showError('Error saving expense: $e');
@@ -109,9 +149,9 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
           icon: const Icon(Icons.close, color: Colors.white),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text(
-          'Add Expense',
-          style: TextStyle(
+        title: Text(
+          _isEditing ? 'Edit Expense' : 'Add Expense',
+          style: const TextStyle(
             color: Colors.white,
             fontWeight: FontWeight.bold,
           ),
@@ -128,9 +168,9 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                       color: Color(0xFF6C5CE7),
                     ),
                   )
-                : const Text(
-                    'Save',
-                    style: TextStyle(
+                : Text(
+                    _isEditing ? 'Update' : 'Save',
+                    style: const TextStyle(
                       color: Color(0xFF6C5CE7),
                       fontWeight: FontWeight.bold,
                       fontSize: 16,
@@ -159,7 +199,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
               child: Column(
                 children: [
                   Text(
-                    'Enter Amount',
+                    _isEditing ? 'Edit Amount' : 'Enter Amount',
                     style: TextStyle(
                       color: Colors.white.withOpacity(0.6),
                       fontSize: 14,
@@ -336,49 +376,51 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
             
             const SizedBox(height: 32),
             
-            // Quick amounts
-            Text(
-              'Quick Add',
-              style: TextStyle(
-                color: Colors.white.withOpacity(0.6),
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
+            // Quick amounts (only show when adding, not editing)
+            if (!_isEditing) ...[
+              Text(
+                'Quick Add',
+                style: TextStyle(
+                  color: Colors.white.withOpacity(0.6),
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: [10, 20, 50, 100, 200, 500].map((amount) {
-                return GestureDetector(
-                  onTap: () {
-                    HapticFeedback.lightImpact();
-                    _amountController.text = amount.toString();
-                    _onAmountChanged(amount.toString());
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1E1E2E),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: Colors.white.withOpacity(0.1),
+              const SizedBox(height: 12),
+              
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [10, 20, 50, 100, 200, 500].map((amount) {
+                  return GestureDetector(
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      _amountController.text = amount.toString();
+                      _onAmountChanged(amount.toString());
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1E1E2E),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: Colors.white.withOpacity(0.1),
+                        ),
+                      ),
+                      child: Text(
+                        '₹$amount',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                    child: Text(
-                      '₹$amount',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
-            
-            const SizedBox(height: 40),
+                  );
+                }).toList(),
+              ),
+              
+              const SizedBox(height: 40),
+            ],
             
             // Save Button
             SizedBox(
@@ -403,15 +445,17 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                           color: Colors.white,
                         ),
                       )
-                    : const Text(
-                        'Add Expense',
-                        style: TextStyle(
+                    : Text(
+                        _isEditing ? 'Update Expense' : 'Add Expense',
+                        style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
               ),
             ),
+            
+            const SizedBox(height: 20),
           ],
         ),
       ),

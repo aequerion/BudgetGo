@@ -125,6 +125,37 @@ class BudgetService {
     await _recalculateFutureBudgets(expenseDate);
   }
 
+  /// Update an existing expense and recalculate budgets
+  static Future<void> updateExpense(Expense expense) async {
+    // Get the old expense to check if date changed
+    final expenses = await DatabaseService.getAllExpenses();
+    final oldExpense = expenses.firstWhere(
+      (e) => e.id == expense.id,
+      orElse: () => throw Exception('Expense not found'),
+    );
+    
+    final oldDate = DateTime(
+      oldExpense.dateTime.year,
+      oldExpense.dateTime.month,
+      oldExpense.dateTime.day,
+    );
+    
+    final newDate = DateTime(
+      expense.dateTime.year,
+      expense.dateTime.month,
+      expense.dateTime.day,
+    );
+    
+    // Update the expense
+    await DatabaseService.updateExpense(expense);
+    
+    // Recalculate budgets for affected dates
+    await _recalculateFutureBudgets(oldDate);
+    if (oldDate != newDate) {
+      await _recalculateFutureBudgets(newDate);
+    }
+  }
+
   /// Delete an expense and recalculate budgets
   static Future<void> deleteExpense(String expenseId) async {
     // Get the expense first to know its date

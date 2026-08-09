@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import '../models/daily_record.dart';
 import '../models/expense.dart';
 import '../models/monthly_record.dart';
+import '../models/app_user.dart';
 import '../services/budget_service.dart';
 import '../services/widget_service.dart';
+import '../services/auth_service.dart';
 import '../widgets/budget_card.dart';
 import '../widgets/expense_list.dart';
 import '../widgets/spending_chart.dart';
@@ -13,9 +16,12 @@ import 'add_expense_screen.dart';
 import 'history_screen.dart';
 import 'summary_screen.dart';
 import 'settings_screen.dart';
+import 'login_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  final VoidCallback? onLogout;
+  
+  const HomeScreen({super.key, this.onLogout});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -25,11 +31,21 @@ class _HomeScreenState extends State<HomeScreen> {
   DailyRecord? _todayRecord;
   MonthlyRecord? _monthlyRecord;
   bool _isLoading = true;
+  final AuthService _authService = AuthService();
+  AppUser? _currentUser;
 
   @override
   void initState() {
     super.initState();
     _loadData();
+    _loadUserData();
+  }
+
+  Future<void> _loadUserData() async {
+    final user = await _authService.getCurrentAppUser();
+    if (mounted) {
+      setState(() => _currentUser = user);
+    }
   }
 
   Future<void> _loadData() async {
@@ -63,6 +79,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _onRefresh() async {
     HapticFeedback.mediumImpact();
     await _loadData();
+    await _loadUserData();
   }
 
   void _navigateToAddExpense() async {
@@ -109,6 +126,46 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  void _navigateToLogin() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => LoginScreen(
+          onLoginSuccess: () {
+            Navigator.pop(context);
+            _loadUserData();
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _signOut() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Sign Out'),
+        content: const Text('Are you sure you want to sign out?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Sign Out'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true) {
+      await _authService.signOut();
+      setState(() => _currentUser = null);
+      widget.onLogout?.call();
+    }
+  }
+
   Future<void> _deleteExpense(Expense expense) async {
     try {
       await BudgetService.deleteExpense(expense.id);
@@ -134,9 +191,193 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  void _editExpense(Expense expense) async {
+    final result = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (context) => AddExpenseScreen(expenseToEdit: expense),
+      ),
+    );
+    
+    if (result == true) {
+      await _loadData();
+    }
+  }
+
+  void _showProfileMenu() {
+    final user = FirebaseAuth.instance.currentUser;
+    final isLoggedIn = user != null;
+    final displayName = _currentUser?.displayName ?? user?.displayName ?? 'Guest';
+    final email = _currentUser?.email ?? user?.email ?? '';
+    final photoUrl = _currentUser?.photoUrl ?? user?.photoURL;
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF1E1E2E),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) => Container(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Handle bar
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.3),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 24),
+            
+            // Profile header
+            Row(
+              children: [
+                // Avatar
+                CircleAvatar(
+                  radius: 32,
+                  backgroundColor: const Color(0xFF6C5CE7),
+                  backgroundImage: photoUrl != null ? NetworkImage(photoUrl) : null,
+                  child: photoUrl == null
+                      ? Text(
+                          displayName.isNotEmpty ? displayName[0].toUpperCase() : 'G',
+                          style: const TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                        )
+                      : null,
+                ),
+                const SizedBox(width: 16),
+                
+                // User info
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isLoggedIn ? 'Hi, ${_currentUser?.firstName ?? displayName.split(' ').first}!' : 'Welcome, Guest!',
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                        ),
+                      ),
+                      if (isLoggedIn && email.isNotEmpty)
+                        Text(
+                          email,
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: Colors.white.withOpacity(0.6),
+                          ),
+                        ),
+                      if (!isLoggedIn)
+                        Text(
+                          'Sign in to sync your data',
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: Colors.white.withOpacity(0.6),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            
+            const SizedBox(height: 24),
+            const Divider(color: Colors.white12),
+            const SizedBox(height: 8),
+            
+            // Menu items
+            if (isLoggedIn) ...[
+              _buildMenuItem(
+                icon: Icons.cloud_sync_outlined,
+                title: 'Sync Data',
+                subtitle: 'Sync expenses to cloud',
+                onTap: () {
+                  Navigator.pop(context);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Cloud sync coming soon!')),
+                  );
+                },
+              ),
+              _buildMenuItem(
+                icon: Icons.logout,
+                title: 'Sign Out',
+                subtitle: 'Sign out of your account',
+                onTap: () {
+                  Navigator.pop(context);
+                  _signOut();
+                },
+                isDestructive: true,
+              ),
+            ] else ...[
+              _buildMenuItem(
+                icon: Icons.login,
+                title: 'Sign In',
+                subtitle: 'Sign in to sync your expenses',
+                onTap: () {
+                  Navigator.pop(context);
+                  _navigateToLogin();
+                },
+              ),
+            ],
+            
+            const SizedBox(height: 16),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMenuItem({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+    bool isDestructive = false,
+  }) {
+    return ListTile(
+      leading: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: (isDestructive ? Colors.red : const Color(0xFF6C5CE7)).withOpacity(0.2),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Icon(
+          icon,
+          color: isDestructive ? Colors.red : const Color(0xFF6C5CE7),
+        ),
+      ),
+      title: Text(
+        title,
+        style: TextStyle(
+          color: isDestructive ? Colors.red : Colors.white,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      subtitle: Text(
+        subtitle,
+        style: TextStyle(
+          color: Colors.white.withOpacity(0.5),
+          fontSize: 12,
+        ),
+      ),
+      onTap: onTap,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final currencyFormat = NumberFormat.currency(locale: 'en_IN', symbol: '₹');
+    final user = FirebaseAuth.instance.currentUser;
+    final photoUrl = _currentUser?.photoUrl ?? user?.photoURL;
+    final displayName = _currentUser?.displayName ?? user?.displayName ?? 'G';
     
     return Scaffold(
       backgroundColor: const Color(0xFF0D0D1A),
@@ -144,7 +385,7 @@ class _HomeScreenState extends State<HomeScreen> {
         backgroundColor: const Color(0xFF0D0D1A),
         elevation: 0,
         title: const Text(
-          'Expense Tracker',
+          'BudgetGo',
           style: TextStyle(
             color: Colors.white,
             fontWeight: FontWeight.bold,
@@ -165,6 +406,29 @@ class _HomeScreenState extends State<HomeScreen> {
             icon: const Icon(Icons.settings, color: Colors.white),
             onPressed: _navigateToSettings,
             tooltip: 'Settings',
+          ),
+          const SizedBox(width: 4),
+          // Profile Icon
+          GestureDetector(
+            onTap: _showProfileMenu,
+            child: Container(
+              margin: const EdgeInsets.only(right: 12),
+              child: CircleAvatar(
+                radius: 18,
+                backgroundColor: const Color(0xFF6C5CE7),
+                backgroundImage: photoUrl != null ? NetworkImage(photoUrl) : null,
+                child: photoUrl == null
+                    ? Text(
+                        displayName.isNotEmpty ? displayName[0].toUpperCase() : 'G',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                        ),
+                      )
+                    : null,
+              ),
+            ),
           ),
         ],
       ),
@@ -227,6 +491,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ExpenseList(
                         expenses: _todayRecord!.expenses,
                         onDelete: _deleteExpense,
+                        onTap: _editExpense,
                       ),
                     
                     const SizedBox(height: 80), // Space for FAB
