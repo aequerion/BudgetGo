@@ -7,50 +7,8 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_core_platform_interface/firebase_core_platform_interface.dart';
-import 'package:flutter/services.dart';
-
-// Mock Firebase for testing
-void setupFirebaseCoreMocks() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-
-  // Setup mock for Firebase Core
-  const MethodChannel channel = MethodChannel(
-    'plugins.flutter.io/firebase_core',
-  );
-
-  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-      .setMockMethodCallHandler(channel, (MethodCall methodCall) async {
-    if (methodCall.method == 'Firebase#initializeCore') {
-      return [
-        {
-          'name': '[DEFAULT]',
-          'options': {
-            'apiKey': 'test-api-key',
-            'appId': 'test-app-id',
-            'messagingSenderId': 'test-sender-id',
-            'projectId': 'test-project-id',
-          },
-          'pluginConstants': {},
-        }
-      ];
-    }
-    if (methodCall.method == 'Firebase#initializeApp') {
-      return {
-        'name': methodCall.arguments['appName'],
-        'options': methodCall.arguments['options'],
-        'pluginConstants': {},
-      };
-    }
-    return null;
-  });
-}
 
 void main() {
-  // Setup Firebase mocks before tests
-  setupFirebaseCoreMocks();
-
   group('Widget Tests', () {
     testWidgets('Basic widget test - MaterialApp renders', (WidgetTester tester) async {
       // Build a simple MaterialApp to verify basic widget functionality
