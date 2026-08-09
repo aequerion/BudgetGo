@@ -1005,7 +1005,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   )
                 else
                   ExpenseList(
-                    expenses: daily.expenses,
+                    expenses: daily.sortedExpenses, // Use sorted expenses (latest first)
                     onTap: isEditable ? _editExpense : null,
                     onDelete: isEditable ? _deleteExpense : null,
                   ),

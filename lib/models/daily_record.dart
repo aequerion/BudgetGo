@@ -19,6 +19,13 @@ class DailyRecord {
   
   double get remaining => adjustedBudget - totalSpent;
   
+  /// Returns expenses sorted by time (latest first)
+  List<Expense> get sortedExpenses {
+    final sorted = List<Expense>.from(expenses);
+    sorted.sort((a, b) => b.dateTime.compareTo(a.dateTime));
+    return sorted;
+  }
+  
   double get surplus => remaining; // Positive = under budget, Negative = over budget
   
   bool get isOverBudget => totalSpent > adjustedBudget;

@@ -489,7 +489,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     
                     if (_todayRecord != null)
                       ExpenseList(
-                        expenses: _todayRecord!.expenses,
+                        expenses: _todayRecord!.sortedExpenses, // Use sorted expenses (latest first)
                         onDelete: _deleteExpense,
                         onTap: _editExpense,
                       ),
