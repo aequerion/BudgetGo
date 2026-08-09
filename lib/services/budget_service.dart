@@ -294,4 +294,80 @@ class BudgetService {
     final lastDayOfMonth = DateTime(now.year, now.month + 1, 0).day;
     return lastDayOfMonth - now.day;
   }
+
+  // ==================== PAST RECORD MANAGEMENT ====================
+
+  /// Get or create a daily record for a specific date
+  /// Used for viewing/editing past records
+  static Future<DailyRecord> getRecordForDate(DateTime date) async {
+    final targetDate = DateTime(date.year, date.month, date.day);
+    
+    // Check if record exists
+    var record = await DatabaseService.getDailyRecord(targetDate);
+    
+    if (record == null) {
+      // Create new record for the date
+      record = await _createDailyRecord(targetDate);
+    }
+    
+    return record;
+  }
+
+  /// Add an expense for a specific date (for adding forgotten expenses)
+  static Future<void> addExpenseForDate(Expense expense, DateTime targetDate) async {
+    // Create expense with the target date
+    final expenseWithDate = Expense(
+      id: expense.id,
+      amount: expense.amount,
+      category: expense.category,
+      dateTime: DateTime(
+        targetDate.year,
+        targetDate.month,
+        targetDate.day,
+        DateTime.now().hour,
+        DateTime.now().minute,
+      ),
+      note: expense.note,
+    );
+    
+    // Insert the expense
+    await DatabaseService.insertExpense(expenseWithDate);
+    
+    // Ensure daily record exists for the expense date
+    final expenseDate = DateTime(
+      expenseWithDate.dateTime.year,
+      expenseWithDate.dateTime.month,
+      expenseWithDate.dateTime.day,
+    );
+    
+    var record = await DatabaseService.getDailyRecord(expenseDate);
+    if (record == null) {
+      record = await _createDailyRecord(expenseDate);
+    }
+    
+    // Recalculate future days' budgets
+    await _recalculateFutureBudgets(expenseDate);
+  }
+
+  /// Check if a date is within the editable range (1st of current month to today)
+  static bool isDateEditable(DateTime date) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final targetDate = DateTime(date.year, date.month, date.day);
+    final firstOfMonth = DateTime(now.year, now.month, 1);
+    
+    // Date must be in current month and between 1st and today
+    return targetDate.year == now.year &&
+           targetDate.month == now.month &&
+           !targetDate.isBefore(firstOfMonth) &&
+           !targetDate.isAfter(today);
+  }
+
+  /// Get the valid date range for editing (1st of current month to today)
+  static (DateTime, DateTime) getEditableDateRange() {
+    final now = DateTime.now();
+    final firstOfMonth = DateTime(now.year, now.month, 1);
+    final today = DateTime(now.year, now.month, now.day);
+    return (firstOfMonth, today);
+  }
 }

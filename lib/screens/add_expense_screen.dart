@@ -7,8 +7,13 @@ import '../widgets/category_picker.dart';
 
 class AddExpenseScreen extends StatefulWidget {
   final Expense? expenseToEdit;
+  final DateTime? targetDate; // For adding expenses to past dates
   
-  const AddExpenseScreen({super.key, this.expenseToEdit});
+  const AddExpenseScreen({
+    super.key, 
+    this.expenseToEdit,
+    this.targetDate,
+  });
 
   @override
   State<AddExpenseScreen> createState() => _AddExpenseScreenState();
@@ -20,13 +25,31 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   ExpenseCategory? _selectedCategory;
   bool _isLoading = false;
   double _remainingBudget = 0;
+  double _originalBudget = 0;
+  late DateTime _effectiveDate;
   
   bool get _isEditing => widget.expenseToEdit != null;
+  bool get _isPastDate {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final effectiveDate = DateTime(_effectiveDate.year, _effectiveDate.month, _effectiveDate.day);
+    return effectiveDate.isBefore(today);
+  }
 
   @override
   void initState() {
     super.initState();
-    _loadRemainingBudget();
+    
+    // Determine the effective date
+    if (_isEditing) {
+      _effectiveDate = widget.expenseToEdit!.dateTime;
+    } else if (widget.targetDate != null) {
+      _effectiveDate = widget.targetDate!;
+    } else {
+      _effectiveDate = DateTime.now();
+    }
+    
+    _loadBudgetForDate();
     
     // Pre-fill fields if editing
     if (_isEditing) {
@@ -36,9 +59,10 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
     }
   }
 
-  Future<void> _loadRemainingBudget() async {
-    final record = await BudgetService.getTodayRecord();
+  Future<void> _loadBudgetForDate() async {
+    final record = await BudgetService.getRecordForDate(_effectiveDate);
     setState(() {
+      _originalBudget = record.adjustedBudget;
       _remainingBudget = record.remaining;
       // If editing, add back the original amount to show correct remaining
       if (_isEditing) {
@@ -71,6 +95,12 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
     if (_selectedCategory == null) {
       _showError('Please select a category');
       return;
+    }
+    
+    // Show confirmation dialog for past date modifications
+    if (_isPastDate) {
+      final confirmed = await _showPastDateConfirmation();
+      if (!confirmed) return;
     }
     
     setState(() => _isLoading = true);
@@ -106,7 +136,12 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
           note: _noteController.text.trim().isEmpty ? null : _noteController.text.trim(),
         );
         
-        await BudgetService.addExpense(expense);
+        // Use addExpenseForDate if target date is specified, otherwise use regular addExpense
+        if (widget.targetDate != null) {
+          await BudgetService.addExpenseForDate(expense, widget.targetDate!);
+        } else {
+          await BudgetService.addExpense(expense);
+        }
         
         if (mounted) {
           HapticFeedback.mediumImpact();
@@ -118,6 +153,92 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
     } finally {
       setState(() => _isLoading = false);
     }
+  }
+
+  Future<bool> _showPastDateConfirmation() async {
+    final dateFormat = DateFormat('MMM d');
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: const Color(0xFF1E1E2E),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+        ),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFF9800).withValues(alpha: 0.2),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Icon(
+                Icons.warning_amber_rounded,
+                color: Color(0xFFFF9800),
+                size: 24,
+              ),
+            ),
+            const SizedBox(width: 12),
+            const Text(
+              'Modify Past Record?',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _isEditing 
+                  ? 'Changing this expense will recalculate budgets for all days from ${dateFormat.format(_effectiveDate)} to today.'
+                  : 'Adding this expense will recalculate budgets for all days from ${dateFormat.format(_effectiveDate)} to today.',
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.8),
+                fontSize: 14,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'This may affect your current day\'s budget.',
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.6),
+                fontSize: 13,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(
+              'Cancel',
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.7),
+              ),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF6C5CE7),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            child: const Text(
+              'Continue',
+              style: TextStyle(color: Colors.white),
+            ),
+          ),
+        ],
+      ),
+    );
+    return result ?? false;
   }
 
   void _showError(String message) {
@@ -133,12 +254,26 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
     setState(() {});
   }
 
+  String _getScreenTitle() {
+    final dateFormat = DateFormat('MMM d');
+    if (_isEditing) {
+      if (_isPastDate) {
+        return 'Edit Expense (${dateFormat.format(_effectiveDate)})';
+      }
+      return 'Edit Expense';
+    } else if (widget.targetDate != null) {
+      return 'Add Expense for ${dateFormat.format(_effectiveDate)}';
+    }
+    return 'Add Expense';
+  }
+
   @override
   Widget build(BuildContext context) {
     final currencyFormat = NumberFormat.currency(locale: 'en_IN', symbol: '₹');
     final enteredAmount = double.tryParse(_amountController.text) ?? 0;
     final newRemaining = _remainingBudget - enteredAmount;
     final willExceedBudget = newRemaining < 0;
+    final dateFormat = DateFormat('EEEE, MMMM d, yyyy');
 
     return Scaffold(
       backgroundColor: const Color(0xFF0D0D1A),
@@ -150,10 +285,11 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
-          _isEditing ? 'Edit Expense' : 'Add Expense',
+          _getScreenTitle(),
           style: const TextStyle(
             color: Colors.white,
             fontWeight: FontWeight.bold,
+            fontSize: 18,
           ),
         ),
         actions: [
@@ -184,6 +320,53 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // Date indicator for past dates
+            if (_isPastDate || widget.targetDate != null) ...[
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFF9800).withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: const Color(0xFFFF9800).withValues(alpha: 0.3),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.calendar_today,
+                      color: Color(0xFFFF9800),
+                      size: 20,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            dateFormat.format(_effectiveDate),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _isPastDate ? 'Past date - budgets will be recalculated' : 'Adding expense for this date',
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.6),
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+            ],
+            
             // Amount Input
             Container(
               padding: const EdgeInsets.all(24),
@@ -192,8 +375,8 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(
                   color: willExceedBudget && enteredAmount > 0
-                      ? const Color(0xFFFF6B6B).withOpacity(0.5)
-                      : Colors.white.withOpacity(0.1),
+                      ? const Color(0xFFFF6B6B).withValues(alpha: 0.5)
+                      : Colors.white.withValues(alpha: 0.1),
                 ),
               ),
               child: Column(
@@ -201,7 +384,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                   Text(
                     _isEditing ? 'Edit Amount' : 'Enter Amount',
                     style: TextStyle(
-                      color: Colors.white.withOpacity(0.6),
+                      color: Colors.white.withValues(alpha: 0.6),
                       fontSize: 14,
                     ),
                   ),
@@ -232,7 +415,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                           decoration: InputDecoration(
                             hintText: '0',
                             hintStyle: TextStyle(
-                              color: Colors.white.withOpacity(0.3),
+                              color: Colors.white.withValues(alpha: 0.3),
                               fontSize: 48,
                               fontWeight: FontWeight.bold,
                             ),
@@ -253,29 +436,54 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
                       color: willExceedBudget && enteredAmount > 0
-                          ? const Color(0xFFFF6B6B).withOpacity(0.1)
-                          : Colors.white.withOpacity(0.05),
+                          ? const Color(0xFFFF6B6B).withValues(alpha: 0.1)
+                          : Colors.white.withValues(alpha: 0.05),
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    child: Column(
                       children: [
-                        Text(
-                          'Remaining after:',
-                          style: TextStyle(
-                            color: Colors.white.withOpacity(0.6),
-                            fontSize: 14,
-                          ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              _isPastDate ? 'Budget for that day:' : 'Today\'s budget:',
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.6),
+                                fontSize: 12,
+                              ),
+                            ),
+                            Text(
+                              currencyFormat.format(_originalBudget),
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.8),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
                         ),
-                        Text(
-                          currencyFormat.format(newRemaining),
-                          style: TextStyle(
-                            color: willExceedBudget && enteredAmount > 0
-                                ? const Color(0xFFFF6B6B)
-                                : const Color(0xFF4CAF50),
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
+                        const SizedBox(height: 8),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'Remaining after:',
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.6),
+                                fontSize: 14,
+                              ),
+                            ),
+                            Text(
+                              currencyFormat.format(newRemaining),
+                              style: TextStyle(
+                                color: willExceedBudget && enteredAmount > 0
+                                    ? const Color(0xFFFF6B6B)
+                                    : const Color(0xFF4CAF50),
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -293,9 +501,11 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'This will exceed your daily budget',
+                            _isPastDate 
+                                ? 'This will exceed the budget for that day'
+                                : 'This will exceed your daily budget',
                             style: TextStyle(
-                              color: const Color(0xFFFF6B6B).withOpacity(0.8),
+                              color: const Color(0xFFFF6B6B).withValues(alpha: 0.8),
                               fontSize: 12,
                             ),
                           ),
@@ -313,7 +523,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
             Text(
               'Category',
               style: TextStyle(
-                color: Colors.white.withOpacity(0.6),
+                color: Colors.white.withValues(alpha: 0.6),
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
               ),
@@ -335,7 +545,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
             Text(
               'Note (Optional)',
               style: TextStyle(
-                color: Colors.white.withOpacity(0.6),
+                color: Colors.white.withValues(alpha: 0.6),
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
               ),
@@ -349,20 +559,20 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
               decoration: InputDecoration(
                 hintText: 'Add a note...',
                 hintStyle: TextStyle(
-                  color: Colors.white.withOpacity(0.3),
+                  color: Colors.white.withValues(alpha: 0.3),
                 ),
                 filled: true,
                 fillColor: const Color(0xFF1E1E2E),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                   borderSide: BorderSide(
-                    color: Colors.white.withOpacity(0.1),
+                    color: Colors.white.withValues(alpha: 0.1),
                   ),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                   borderSide: BorderSide(
-                    color: Colors.white.withOpacity(0.1),
+                    color: Colors.white.withValues(alpha: 0.1),
                   ),
                 ),
                 focusedBorder: OutlineInputBorder(
@@ -376,12 +586,12 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
             
             const SizedBox(height: 32),
             
-            // Quick amounts (only show when adding, not editing)
+            // Quick amounts (only show when adding new expense, not editing)
             if (!_isEditing) ...[
               Text(
                 'Quick Add',
                 style: TextStyle(
-                  color: Colors.white.withOpacity(0.6),
+                  color: Colors.white.withValues(alpha: 0.6),
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
                 ),
@@ -404,7 +614,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                         color: const Color(0xFF1E1E2E),
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
-                          color: Colors.white.withOpacity(0.1),
+                          color: Colors.white.withValues(alpha: 0.1),
                         ),
                       ),
                       child: Text(
@@ -434,7 +644,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  disabledBackgroundColor: const Color(0xFF6C5CE7).withOpacity(0.5),
+                  disabledBackgroundColor: const Color(0xFF6C5CE7).withValues(alpha: 0.5),
                 ),
                 child: _isLoading
                     ? const SizedBox(
