@@ -322,13 +322,15 @@ class ExpenseList extends StatelessWidget {
                     fontWeight: FontWeight.w500,
                   ),
                 ),
-                subtitle: Text(
-                  timeFormat.format(expense.dateTime),
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.5),
-                    fontSize: 12,
-                  ),
-                ),
+                subtitle: expense.isPastDateEntry
+                    ? null // Don't show time for past date entries
+                    : Text(
+                        timeFormat.format(expense.dateTime),
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.5),
+                          fontSize: 12,
+                        ),
+                      ),
                 trailing: Text(
                   currencyFormat.format(expense.amount),
                   style: const TextStyle(

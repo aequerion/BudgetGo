@@ -28,6 +28,7 @@ class Expense {
   final ExpenseCategory category;
   final DateTime dateTime;
   final String? note;
+  final bool isPastDateEntry; // True if this expense was added for a past date
 
   Expense({
     String? id,
@@ -35,6 +36,7 @@ class Expense {
     required this.category,
     DateTime? dateTime,
     this.note,
+    this.isPastDateEntry = false,
   })  : id = id ?? const Uuid().v4(),
         dateTime = dateTime ?? DateTime.now();
 
@@ -45,6 +47,7 @@ class Expense {
       'category': category.name,
       'dateTime': dateTime.toIso8601String(),
       'note': note,
+      'isPastDateEntry': isPastDateEntry ? 1 : 0,
     };
   }
 
@@ -55,6 +58,7 @@ class Expense {
       category: ExpenseCategory.fromString(map['category'] as String),
       dateTime: DateTime.parse(map['dateTime'] as String),
       note: map['note'] as String?,
+      isPastDateEntry: (map['isPastDateEntry'] as int?) == 1,
     );
   }
 
@@ -64,6 +68,7 @@ class Expense {
     ExpenseCategory? category,
     DateTime? dateTime,
     String? note,
+    bool? isPastDateEntry,
   }) {
     return Expense(
       id: id ?? this.id,
@@ -71,6 +76,7 @@ class Expense {
       category: category ?? this.category,
       dateTime: dateTime ?? this.dateTime,
       note: note ?? this.note,
+      isPastDateEntry: isPastDateEntry ?? this.isPastDateEntry,
     );
   }
 

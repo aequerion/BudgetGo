@@ -130,10 +130,18 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
         }
       } else {
         // Create new expense
+        // For past date entries, use noon of that day and mark as past date entry
+        final isPastEntry = widget.targetDate != null;
+        final expenseDateTime = isPastEntry
+            ? DateTime(widget.targetDate!.year, widget.targetDate!.month, widget.targetDate!.day, 12, 0, 0)
+            : DateTime.now();
+        
         final expense = Expense(
           amount: amount,
           category: _selectedCategory!,
+          dateTime: expenseDateTime,
           note: _noteController.text.trim().isEmpty ? null : _noteController.text.trim(),
+          isPastDateEntry: isPastEntry,
         );
         
         // Use addExpenseForDate if target date is specified, otherwise use regular addExpense

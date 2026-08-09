@@ -7,7 +7,7 @@ import '../models/monthly_record.dart';
 class DatabaseService {
   static Database? _database;
   static const String _dbName = 'expense_tracker.db';
-  static const int _dbVersion = 2;
+  static const int _dbVersion = 3;
 
   static Future<Database> get database async {
     if (_database != null) return _database!;
@@ -35,7 +35,8 @@ class DatabaseService {
         amount REAL NOT NULL,
         category TEXT NOT NULL,
         dateTime TEXT NOT NULL,
-        note TEXT
+        note TEXT,
+        isPastDateEntry INTEGER DEFAULT 0
       )
     ''');
 
@@ -70,6 +71,10 @@ class DatabaseService {
     if (oldVersion < 2) {
       // Add startDay column to monthly_records
       await db.execute('ALTER TABLE monthly_records ADD COLUMN startDay INTEGER DEFAULT 1');
+    }
+    if (oldVersion < 3) {
+      // Add isPastDateEntry column to expenses
+      await db.execute('ALTER TABLE expenses ADD COLUMN isPastDateEntry INTEGER DEFAULT 0');
     }
   }
 
