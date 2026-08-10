@@ -4,6 +4,8 @@ import 'package:intl/intl.dart';
 import '../services/budget_service.dart';
 import '../services/database_service.dart';
 import '../services/widget_service.dart';
+import '../services/theme_service.dart';
+import '../main.dart' show themeService;
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -92,14 +94,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF1E1E2E),
-        title: const Text(
-          'Clear All Data',
-          style: TextStyle(color: Colors.white),
-        ),
-        content: Text(
+        title: const Text('Clear All Data'),
+        content: const Text(
           'Are you sure you want to delete all expense data? This action cannot be undone.',
-          style: TextStyle(color: Colors.white.withOpacity(0.7)),
         ),
         actions: [
           TextButton(
@@ -145,9 +142,108 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  void _showThemeSelector() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (context) => Container(
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Handle bar
+              Container(
+                margin: const EdgeInsets.only(top: 12),
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: isDark 
+                      ? Colors.white.withValues(alpha: 0.3)
+                      : Colors.black.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              
+              // Title
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: Text(
+                  'Choose Theme',
+                  style: TextStyle(
+                    color: isDark ? Colors.white : const Color(0xFF1A1A2E),
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              
+              // Theme options
+              ...AppThemeMode.values.map((mode) {
+                final isSelected = themeService.themeMode == mode;
+                return ListTile(
+                  leading: Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? const Color(0xFF6C5CE7).withValues(alpha: 0.2)
+                          : (isDark 
+                              ? Colors.white.withValues(alpha: 0.1)
+                              : Colors.grey.withValues(alpha: 0.1)),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      ThemeService.getIcon(mode),
+                      color: isSelected
+                          ? const Color(0xFF6C5CE7)
+                          : (isDark 
+                              ? Colors.white.withValues(alpha: 0.7)
+                              : Colors.grey.shade600),
+                    ),
+                  ),
+                  title: Text(
+                    ThemeService.getDisplayName(mode),
+                    style: TextStyle(
+                      color: isDark ? Colors.white : const Color(0xFF1A1A2E),
+                      fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                    ),
+                  ),
+                  trailing: isSelected
+                      ? const Icon(
+                          Icons.check_circle,
+                          color: Color(0xFF6C5CE7),
+                        )
+                      : null,
+                  onTap: () {
+                    HapticFeedback.lightImpact();
+                    themeService.setThemeMode(mode);
+                    Navigator.pop(context);
+                  },
+                );
+              }),
+              
+              const SizedBox(height: 20),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final currencyFormat = NumberFormat.currency(locale: 'en_IN', symbol: '₹');
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textColor = isDark ? Colors.white : const Color(0xFF1A1A2E);
+    final subtextColor = isDark ? Colors.white.withValues(alpha: 0.6) : Colors.grey.shade600;
+    final cardColor = Theme.of(context).colorScheme.surface;
+    final backgroundColor = Theme.of(context).scaffoldBackgroundColor;
 
     return PopScope(
       canPop: false,
@@ -157,18 +253,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
         }
       },
       child: Scaffold(
-        backgroundColor: const Color(0xFF0D0D1A),
+        backgroundColor: backgroundColor,
         appBar: AppBar(
-          backgroundColor: const Color(0xFF0D0D1A),
+          backgroundColor: backgroundColor,
           elevation: 0,
           leading: IconButton(
-            icon: const Icon(Icons.arrow_back, color: Colors.white),
+            icon: Icon(Icons.arrow_back, color: textColor),
             onPressed: () => Navigator.pop(context, _hasChanges),
           ),
-          title: const Text(
+          title: Text(
             'Settings',
             style: TextStyle(
-              color: Colors.white,
+              color: textColor,
               fontWeight: FontWeight.bold,
             ),
           ),
@@ -185,30 +281,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // Budget Settings
-                    _buildSectionTitle('Budget Settings'),
+                    _buildSectionTitle('Budget Settings', subtextColor),
                     const SizedBox(height: 12),
-                    _buildBudgetCard(currencyFormat),
+                    _buildBudgetCard(currencyFormat, isDark, textColor, subtextColor, cardColor),
                     
                     const SizedBox(height: 32),
                     
                     // Quick Budget Presets
-                    _buildSectionTitle('Quick Presets'),
+                    _buildSectionTitle('Quick Presets', subtextColor),
                     const SizedBox(height: 12),
-                    _buildPresetButtons(),
+                    _buildPresetButtons(isDark, textColor, cardColor),
+                    
+                    const SizedBox(height: 32),
+                    
+                    // Appearance Settings
+                    _buildSectionTitle('Appearance', subtextColor),
+                    const SizedBox(height: 12),
+                    _buildThemeCard(isDark, textColor, subtextColor, cardColor),
                     
                     const SizedBox(height: 32),
                     
                     // App Info
-                    _buildSectionTitle('About'),
+                    _buildSectionTitle('About', subtextColor),
                     const SizedBox(height: 12),
-                    _buildInfoCard(),
+                    _buildInfoCard(isDark, textColor, subtextColor, cardColor),
                     
                     const SizedBox(height: 32),
                     
                     // Danger Zone
-                    _buildSectionTitle('Danger Zone'),
+                    _buildSectionTitle('Danger Zone', subtextColor),
                     const SizedBox(height: 12),
-                    _buildDangerZone(),
+                    _buildDangerZone(isDark, textColor, subtextColor, cardColor),
                   ],
                 ),
               ),
@@ -216,11 +319,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _buildSectionTitle(String title) {
+  Widget _buildSectionTitle(String title, Color subtextColor) {
     return Text(
       title,
       style: TextStyle(
-        color: Colors.white.withOpacity(0.6),
+        color: subtextColor,
         fontSize: 14,
         fontWeight: FontWeight.w600,
         letterSpacing: 1,
@@ -228,16 +331,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _buildBudgetCard(NumberFormat currencyFormat) {
+  Widget _buildBudgetCard(NumberFormat currencyFormat, bool isDark, Color textColor, Color subtextColor, Color cardColor) {
     return Card(
-      elevation: 4,
+      elevation: isDark ? 4 : 2,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
       ),
       child: Container(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(16),
-          color: const Color(0xFF1E1E2E),
+          color: cardColor,
         ),
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -249,7 +352,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   width: 48,
                   height: 48,
                   decoration: BoxDecoration(
-                    color: const Color(0xFF6C5CE7).withOpacity(0.2),
+                    color: const Color(0xFF6C5CE7).withValues(alpha: 0.2),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: const Icon(
@@ -262,10 +365,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'Daily Budget',
                         style: TextStyle(
-                          color: Colors.white,
+                          color: textColor,
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
                         ),
@@ -273,7 +376,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       Text(
                         'Current: ${currencyFormat.format(_currentBudget)}',
                         style: TextStyle(
-                          color: Colors.white.withOpacity(0.5),
+                          color: subtextColor,
                           fontSize: 13,
                         ),
                       ),
@@ -287,10 +390,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
             
             Row(
               children: [
-                const Text(
+                Text(
                   '₹',
                   style: TextStyle(
-                    color: Colors.white,
+                    color: textColor,
                     fontSize: 24,
                     fontWeight: FontWeight.bold,
                   ),
@@ -300,17 +403,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   child: TextField(
                     controller: _budgetController,
                     keyboardType: TextInputType.number,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: textColor,
                       fontSize: 24,
                       fontWeight: FontWeight.bold,
                     ),
                     decoration: InputDecoration(
                       hintText: '100',
                       hintStyle: TextStyle(
-                        color: Colors.white.withOpacity(0.3),
+                        color: subtextColor.withValues(alpha: 0.5),
                       ),
                       border: InputBorder.none,
+                      filled: false,
                     ),
                     inputFormatters: [
                       FilteringTextInputFormatter.digitsOnly,
@@ -336,14 +440,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.05),
+                color: isDark 
+                    ? Colors.white.withValues(alpha: 0.05)
+                    : Colors.grey.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Row(
                 children: [
                   Icon(
                     Icons.info_outline,
-                    color: Colors.white.withOpacity(0.5),
+                    color: subtextColor,
                     size: 16,
                   ),
                   const SizedBox(width: 8),
@@ -351,7 +457,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     child: Text(
                       'This budget applies to new days. Existing records are not affected.',
                       style: TextStyle(
-                        color: Colors.white.withOpacity(0.5),
+                        color: subtextColor,
                         fontSize: 12,
                       ),
                     ),
@@ -365,7 +471,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _buildPresetButtons() {
+  Widget _buildPresetButtons(bool isDark, Color textColor, Color cardColor) {
     final presets = [50, 100, 150, 200, 300, 500];
     
     return Wrap(
@@ -383,18 +489,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
             decoration: BoxDecoration(
               color: isSelected 
                   ? const Color(0xFF6C5CE7)
-                  : const Color(0xFF1E1E2E),
+                  : cardColor,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
                 color: isSelected 
                     ? const Color(0xFF6C5CE7)
-                    : Colors.white.withOpacity(0.1),
+                    : (isDark 
+                        ? Colors.white.withValues(alpha: 0.1)
+                        : Colors.grey.withValues(alpha: 0.3)),
               ),
             ),
             child: Text(
               '₹$amount',
               style: TextStyle(
-                color: isSelected ? Colors.white : Colors.white.withOpacity(0.7),
+                color: isSelected 
+                    ? Colors.white 
+                    : textColor.withValues(alpha: 0.7),
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
               ),
             ),
@@ -404,51 +514,101 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _buildInfoCard() {
+  Widget _buildThemeCard(bool isDark, Color textColor, Color subtextColor, Color cardColor) {
     return Card(
-      elevation: 4,
+      elevation: isDark ? 4 : 2,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
       ),
       child: Container(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(16),
-          color: const Color(0xFF1E1E2E),
+          color: cardColor,
+        ),
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+          leading: Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: const Color(0xFF6C5CE7).withValues(alpha: 0.2),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(
+              ThemeService.getIcon(themeService.themeMode),
+              color: const Color(0xFF6C5CE7),
+            ),
+          ),
+          title: Text(
+            'Theme',
+            style: TextStyle(
+              color: textColor,
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          subtitle: Text(
+            ThemeService.getDisplayName(themeService.themeMode),
+            style: TextStyle(
+              color: subtextColor,
+              fontSize: 13,
+            ),
+          ),
+          trailing: Icon(
+            Icons.chevron_right,
+            color: subtextColor,
+          ),
+          onTap: _showThemeSelector,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildInfoCard(bool isDark, Color textColor, Color subtextColor, Color cardColor) {
+    return Card(
+      elevation: isDark ? 4 : 2,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          color: cardColor,
         ),
         padding: const EdgeInsets.all(20),
         child: Column(
           children: [
-            _buildInfoRow(Icons.info, 'Version', '1.0.0'),
-            const Divider(color: Color(0xFF2D2D44), height: 24),
-            _buildInfoRow(Icons.code, 'Built with', 'Flutter'),
-            const Divider(color: Color(0xFF2D2D44), height: 24),
-            _buildInfoRow(Icons.storage, 'Data Storage', 'Local SQLite'),
+            _buildInfoRow(Icons.info, 'Version', '1.0.3', subtextColor, textColor),
+            Divider(color: isDark ? const Color(0xFF2D2D44) : Colors.grey.shade200, height: 24),
+            _buildInfoRow(Icons.code, 'Built with', 'Flutter', subtextColor, textColor),
+            Divider(color: isDark ? const Color(0xFF2D2D44) : Colors.grey.shade200, height: 24),
+            _buildInfoRow(Icons.storage, 'Data Storage', 'Local SQLite', subtextColor, textColor),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildInfoRow(IconData icon, String label, String value) {
+  Widget _buildInfoRow(IconData icon, String label, String value, Color subtextColor, Color textColor) {
     return Row(
       children: [
         Icon(
           icon,
-          color: Colors.white.withOpacity(0.5),
+          color: subtextColor,
           size: 20,
         ),
         const SizedBox(width: 12),
         Text(
           label,
           style: TextStyle(
-            color: Colors.white.withOpacity(0.7),
+            color: subtextColor,
           ),
         ),
         const Spacer(),
         Text(
           value,
-          style: const TextStyle(
-            color: Colors.white,
+          style: TextStyle(
+            color: textColor,
             fontWeight: FontWeight.w500,
           ),
         ),
@@ -456,32 +616,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _buildDangerZone() {
+  Widget _buildDangerZone(bool isDark, Color textColor, Color subtextColor, Color cardColor) {
     return Card(
-      elevation: 4,
+      elevation: isDark ? 4 : 2,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
       ),
       child: Container(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(16),
-          color: const Color(0xFF1E1E2E),
+          color: cardColor,
           border: Border.all(
-            color: const Color(0xFFFF6B6B).withOpacity(0.3),
+            color: const Color(0xFFFF6B6B).withValues(alpha: 0.3),
           ),
         ),
         padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
+            const Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.warning_amber_rounded,
                   color: Color(0xFFFF6B6B),
                 ),
-                const SizedBox(width: 8),
-                const Text(
+                SizedBox(width: 8),
+                Text(
                   'Clear All Data',
                   style: TextStyle(
                     color: Color(0xFFFF6B6B),
@@ -495,7 +655,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             Text(
               'This will permanently delete all your expense records, daily records, and monthly summaries.',
               style: TextStyle(
-                color: Colors.white.withOpacity(0.6),
+                color: subtextColor,
                 fontSize: 13,
               ),
             ),
