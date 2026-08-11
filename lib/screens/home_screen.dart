@@ -9,6 +9,7 @@ import '../models/app_user.dart';
 import '../services/budget_service.dart';
 import '../services/widget_service.dart';
 import '../services/auth_service.dart';
+import '../services/sync_service.dart';
 import '../widgets/budget_card.dart';
 import '../widgets/expense_list.dart';
 import '../widgets/spending_chart.dart';
@@ -32,13 +33,40 @@ class _HomeScreenState extends State<HomeScreen> {
   MonthlyRecord? _monthlyRecord;
   bool _isLoading = true;
   final AuthService _authService = AuthService();
+  final SyncService _syncService = SyncService();
   AppUser? _currentUser;
 
   @override
   void initState() {
     super.initState();
+    _syncService.addListener(_onSyncStatusChanged);
     _loadData();
     _loadUserData();
+    _initializeSync();
+  }
+
+  @override
+  void dispose() {
+    _syncService.removeListener(_onSyncStatusChanged);
+    super.dispose();
+  }
+
+  void _onSyncStatusChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _initializeSync() async {
+    await _syncService.initialize();
+    // If user is logged in, pull data from cloud
+    if (_syncService.isLoggedIn) {
+      final hasCloudData = await _syncService.hasCloudData();
+      if (hasCloudData) {
+        await _syncService.pullFromCloud();
+        await _loadData();
+      }
+    }
   }
 
   Future<void> _loadUserData() async {
@@ -131,13 +159,49 @@ class _HomeScreenState extends State<HomeScreen> {
       context,
       MaterialPageRoute(
         builder: (context) => LoginScreen(
-          onLoginSuccess: () {
+          onLoginSuccess: () async {
             Navigator.pop(context);
-            _loadUserData();
+            await _loadUserData();
+            // After login, sync data
+            await _handlePostLoginSync();
           },
         ),
       ),
     );
+  }
+
+  Future<void> _handlePostLoginSync() async {
+    if (!_syncService.isLoggedIn) return;
+
+    // Check if cloud has data
+    final hasCloudData = await _syncService.hasCloudData();
+    
+    if (hasCloudData) {
+      // Pull data from cloud (restore previous data)
+      final success = await _syncService.pullFromCloud();
+      if (success) {
+        await _loadData();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Data restored from cloud!'),
+              backgroundColor: Color(0xFF4CAF50),
+            ),
+          );
+        }
+      }
+    } else {
+      // No cloud data, push local data to cloud
+      final success = await _syncService.pushToCloud();
+      if (success && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Data backed up to cloud!'),
+            backgroundColor: Color(0xFF4CAF50),
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _signOut() async {
@@ -378,32 +442,43 @@ class _HomeScreenState extends State<HomeScreen> {
     final user = FirebaseAuth.instance.currentUser;
     final photoUrl = _currentUser?.photoUrl ?? user?.photoURL;
     final displayName = _currentUser?.displayName ?? user?.displayName ?? 'G';
+    final isLoggedIn = user != null;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final backgroundColor = Theme.of(context).scaffoldBackgroundColor;
+    final textColor = isDark ? Colors.white : const Color(0xFF1A1A2E);
     
     return Scaffold(
-      backgroundColor: const Color(0xFF0D0D1A),
+      backgroundColor: backgroundColor,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0D0D1A),
+        backgroundColor: backgroundColor,
         elevation: 0,
-        title: const Text(
-          'BudgetGo',
-          style: TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-          ),
+        title: Row(
+          children: [
+            Text(
+              'BudgetGo',
+              style: TextStyle(
+                color: textColor,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(width: 8),
+            // Sync status indicator
+            _buildSyncStatusIndicator(),
+          ],
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.bar_chart, color: Colors.white),
+            icon: Icon(Icons.bar_chart, color: textColor),
             onPressed: _navigateToSummary,
             tooltip: 'Monthly Summary',
           ),
           IconButton(
-            icon: const Icon(Icons.history, color: Colors.white),
+            icon: Icon(Icons.history, color: textColor),
             onPressed: _navigateToHistory,
             tooltip: 'History',
           ),
           IconButton(
-            icon: const Icon(Icons.settings, color: Colors.white),
+            icon: Icon(Icons.settings, color: textColor),
             onPressed: _navigateToSettings,
             tooltip: 'Settings',
           ),
@@ -435,7 +510,7 @@ class _HomeScreenState extends State<HomeScreen> {
       body: RefreshIndicator(
         onRefresh: _onRefresh,
         color: const Color(0xFF6C5CE7),
-        backgroundColor: const Color(0xFF1E1E2E),
+        backgroundColor: Theme.of(context).colorScheme.surface,
         child: _isLoading
             ? const Center(
                 child: CircularProgressIndicator(
@@ -448,6 +523,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // Guest Warning Banner
+                    if (!isLoggedIn)
+                      _buildGuestWarningBanner(),
+                    
                     // Budget Card
                     if (_todayRecord != null)
                       BudgetCard(
@@ -661,6 +740,118 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildSyncStatusIndicator() {
+    if (!_syncService.isLoggedIn) {
+      return const SizedBox.shrink();
+    }
+
+    IconData icon;
+    Color color;
+    String tooltip;
+
+    switch (_syncService.status) {
+      case SyncStatus.synced:
+        icon = Icons.cloud_done_outlined;
+        color = const Color(0xFF4CAF50);
+        tooltip = 'Synced';
+        break;
+      case SyncStatus.syncing:
+        icon = Icons.sync;
+        color = const Color(0xFF6C5CE7);
+        tooltip = 'Syncing...';
+        break;
+      case SyncStatus.offline:
+        icon = Icons.cloud_off_outlined;
+        color = Colors.orange;
+        tooltip = 'Offline';
+        break;
+      case SyncStatus.error:
+        icon = Icons.error_outline;
+        color = const Color(0xFFFF6B6B);
+        tooltip = _syncService.lastError ?? 'Sync error';
+        break;
+    }
+
+    return Tooltip(
+      message: tooltip,
+      child: _syncService.status == SyncStatus.syncing
+          ? SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                valueColor: AlwaysStoppedAnimation<Color>(color),
+              ),
+            )
+          : Icon(
+              icon,
+              size: 18,
+              color: color,
+            ),
+    );
+  }
+
+  Widget _buildGuestWarningBanner() {
+    return GestureDetector(
+      onTap: _navigateToLogin,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFA726).withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: const Color(0xFFFFA726).withValues(alpha: 0.3),
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFA726).withValues(alpha: 0.2),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Icon(
+                Icons.warning_amber_rounded,
+                color: Color(0xFFFFA726),
+                size: 20,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Data not backed up',
+                    style: TextStyle(
+                      color: Color(0xFFFFA726),
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Sign in to sync your expenses to the cloud',
+                    style: TextStyle(
+                      color: const Color(0xFFFFA726).withValues(alpha: 0.8),
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(
+              Icons.chevron_right,
+              color: Color(0xFFFFA726),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

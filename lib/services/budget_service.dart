@@ -1,5 +1,6 @@
 import 'package:shared_preferences/shared_preferences.dart';
 import 'database_service.dart';
+import 'sync_service.dart';
 import '../models/expense.dart';
 import '../models/daily_record.dart';
 import '../models/monthly_record.dart';
@@ -18,6 +19,9 @@ class BudgetService {
   static Future<void> setDailyBudget(double budget) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setDouble(_dailyBudgetKey, budget);
+    
+    // Sync settings to cloud
+    SyncService().syncSettings();
   }
 
   // ==================== DAILY RECORD MANAGEMENT ====================
@@ -99,6 +103,9 @@ class BudgetService {
         startDay: actualStartDay,
       );
       await DatabaseService.insertOrUpdateMonthlyRecord(monthlyRecord);
+      
+      // Sync monthly record to cloud
+      SyncService().syncMonthlyRecord(monthlyRecord);
     }
   }
 
@@ -123,6 +130,12 @@ class BudgetService {
     
     // Recalculate future days' budgets if this affects them
     await _recalculateFutureBudgets(expenseDate);
+    
+    // Sync expense to cloud
+    SyncService().syncExpense(expense);
+    if (record != null) {
+      SyncService().syncDailyRecord(record);
+    }
   }
 
   /// Update an existing expense and recalculate budgets
@@ -154,6 +167,21 @@ class BudgetService {
     if (oldDate != newDate) {
       await _recalculateFutureBudgets(newDate);
     }
+    
+    // Sync expense to cloud
+    SyncService().syncExpense(expense);
+    
+    // Sync affected daily records
+    final oldRecord = await DatabaseService.getDailyRecord(oldDate);
+    if (oldRecord != null) {
+      SyncService().syncDailyRecord(oldRecord);
+    }
+    if (oldDate != newDate) {
+      final newRecord = await DatabaseService.getDailyRecord(newDate);
+      if (newRecord != null) {
+        SyncService().syncDailyRecord(newRecord);
+      }
+    }
   }
 
   /// Delete an expense and recalculate budgets
@@ -176,6 +204,15 @@ class BudgetService {
     
     // Recalculate future days' budgets
     await _recalculateFutureBudgets(expenseDate);
+    
+    // Delete expense from cloud
+    SyncService().deleteExpenseFromCloud(expenseId);
+    
+    // Sync affected daily record
+    final record = await DatabaseService.getDailyRecord(expenseDate);
+    if (record != null) {
+      SyncService().syncDailyRecord(record);
+    }
   }
 
   /// Recalculate budgets for days after the given date
@@ -347,6 +384,12 @@ class BudgetService {
     
     // Recalculate future days' budgets
     await _recalculateFutureBudgets(expenseDate);
+    
+    // Sync expense to cloud
+    SyncService().syncExpense(expenseWithDate);
+    if (record != null) {
+      SyncService().syncDailyRecord(record);
+    }
   }
 
   /// Check if a date is within the editable range (1st of current month to today)
