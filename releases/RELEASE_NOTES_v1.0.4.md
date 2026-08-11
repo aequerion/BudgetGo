@@ -121,11 +121,3 @@ Download the APK for your device:
 
 ## 📋 What's Next (v1.0.5+)
 - Export expense data to CSV
-- Monthly budget goals
-- Expense categories customization
-- Notification reminders
-
----
-
-## 🙏 Feedback
-If you encounter any issues or have suggestions, please report them on our GitHub repository.
